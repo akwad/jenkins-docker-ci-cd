@@ -1,0 +1,30 @@
+pipeline {
+  agent any
+  environment {
+    REGISTRY = 'ghcr.io/${env.GITHUB_REPOSITORY_OWNER ?: "Akwad"}/jenkins-demo'
+    IMAGE_TAG = "${env.GIT_COMMIT}"
+  }
+  stages {
+    stage('Checkout'){ steps { checkout scm } }
+    stage('Test'){ steps { sh 'echo "run unit tests here"' } }
+    stage('Build'){ steps { sh 'docker build -t $REGISTRY:$IMAGE_TAG .' } }
+    stage('Scan'){ steps { sh 'trivy image --exit-code 1 $REGISTRY:$IMAGE_TAG || true' } }
+    stage('Login & Push'){
+      steps {
+        withCredentials([string(credentialsId: 'ghcr-token', variable: 'TOKEN')]){
+          sh 'echo $TOKEN | docker login ghcr.io -u Akwad --password-stdin'
+          sh 'docker push $REGISTRY:$IMAGE_TAG'
+        }
+      }
+    }
+    stage('Deploy'){
+      steps {
+        sh '''
+        kubectl -n apps set image deploy/service1 service1=$REGISTRY:$IMAGE_TAG
+        kubectl -n apps rollout status deploy/service1
+        '''
+      }
+    }
+  }
+  post { always { echo 'Pipeline finished.' } }
+}
